@@ -11,7 +11,7 @@
     "translations:extract": "tsx scripts/extract-it-strings.ts",
     "translations:split": "tsx scripts/split-batches.ts",
     "translations:review": "node scripts/review-translations.js",
-    "test": "tsx --test tests/*.test.ts"
+    "test": "tsx --test tests/*.test.ts tests/*.test.tsx"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.72.1",

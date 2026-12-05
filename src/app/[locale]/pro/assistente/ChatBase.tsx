@@ -21,6 +21,18 @@ interface Props {
 }
 
 const BTN = 'rounded-md border-2 border-foreground px-3 py-1.5 text-sm font-bold text-foreground disabled:opacity-60';
+/** Come la funzione del sito: una risposta precedente oltre questa lunghezza si accorcia nella storia inviata. */
+const MAX_ASSISTANT_CHARS = 4000;
+const ERRORE_GENERICO = 'Si è verificato un errore. Riprova più tardi.';
+/** Codici di errore della route dell'app: mai mostrati così come sono. */
+const ERRORI: Record<string, string> = {
+  login_required: 'La sessione è scaduta: accedi di nuovo e riprova.',
+  subscription_required: 'Il tuo account non ha più l’accesso PRO.',
+  forbidden: 'Richiesta non consentita: ricarica la pagina e riprova.',
+  not_configured: 'Il chatbot non è disponibile in questo momento.',
+  bad_request: 'Richiesta non valida.',
+};
+
 const SUGGESTIONS = [
   'Quali documenti servono per rinnovare il permesso per lavoro subordinato?',
   'Il permesso per attesa occupazione si può convertire?',
@@ -56,6 +68,12 @@ export function ChatBase({ maxTurns, maxChars }: Props) {
     setInput('');
     const storia: Msg[] = [...msgs, { role: 'user', content: domanda }];
     setMsgs([...storia, { role: 'assistant', content: '' }]);
+    // La funzione rifiuta risposte precedenti troppo lunghe: si manda solo l'inizio.
+    const inviata = storia.map((m) =>
+      m.role === 'assistant' && m.content.length > MAX_ASSISTANT_CHARS
+        ? { ...m, content: m.content.slice(0, MAX_ASSISTANT_CHARS) }
+        : m,
+    );
     setBusy(true);
     const ac = new AbortController();
     abortRef.current = ac;
@@ -63,14 +81,14 @@ export function ChatBase({ maxTurns, maxChars }: Props) {
       const res = await fetch('/api/pro/chat-base', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ messages: storia }),
+        body: JSON.stringify({ messages: inviata }),
         signal: ac.signal,
       });
       if (!res.ok || !res.body) {
-        let m = 'Si è verificato un errore. Riprova più tardi.';
+        let m = ERRORE_GENERICO;
         try {
           const j = await res.json();
-          if (typeof j.error === 'string' && j.error.length > 12) m = j.error;
+          if (typeof j.error === 'string') m = ERRORI[j.error] ?? (/\s/.test(j.error) ? j.error : ERRORE_GENERICO);
         } catch {
           /* risposta non JSON */
         }
@@ -85,6 +103,11 @@ export function ChatBase({ maxTurns, maxChars }: Props) {
         acc += dec.decode(value, { stream: true });
         setMsgs([...storia, { role: 'assistant', content: acc }]);
       }
+      acc += dec.decode();
+      // Risposta vuota (connessione chiusa prima del testo): non resta in storia,
+      // altrimenti ogni domanda successiva sarebbe rifiutata.
+      if (!acc.trim()) throw new Error('La risposta si è interrotta. Riprova.');
+      setMsgs([...storia, { role: 'assistant', content: acc }]);
     } catch (err) {
       if (ac.signal.aborted) return;
       setMsgs(storia.slice(0, -1));
@@ -124,7 +147,11 @@ export function ChatBase({ maxTurns, maxChars }: Props) {
         )}
         {msgs.map((m, i) =>
           m.role === 'user' ? (
-            <div key={i} className="ms-6 self-end rounded-lg bg-primary px-3.5 py-2.5 text-[15px] text-primary-foreground">
+            <div
+              key={i}
+              dir="auto"
+              className="ms-6 self-end whitespace-pre-wrap rounded-lg bg-primary px-3.5 py-2.5 text-[15px] text-primary-foreground [overflow-wrap:anywhere]"
+            >
               {m.content}
             </div>
           ) : (
@@ -166,12 +193,14 @@ export function ChatBase({ maxTurns, maxChars }: Props) {
           rows={2}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey) {
+            // Niente invio durante la composizione (cinese, giapponese…): Invio conferma i caratteri.
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
               invia(input);
             }
           }}
           placeholder="Scrivi la tua domanda…"
+          dir="auto"
           disabled={piena}
           className="min-h-[56px] w-full flex-1 rounded-md border-2 border-foreground bg-background px-3 py-2 text-base text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:text-sm"
         />
